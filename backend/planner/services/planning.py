@@ -136,6 +136,14 @@ async def plan_trip(
             warnings=["Routing service returned no routes"],
         )
 
+    stops = getattr(route_result.routes[0], "stops", ())
+    if stops:
+        warnings.append(
+            "Long trip via "
+            + " → ".join(stops)
+            + ". Automatic intermediate stops may add detours. Stop time is excluded."
+        )
+
     # Process each route
     route_results = []
     all_forecasts = {}

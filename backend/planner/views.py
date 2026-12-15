@@ -9,6 +9,9 @@ from .serializers import TripPlanRequestSerializer
 from .services.corridor import frames
 from .services.geocoding import search_locations
 from .services.planning import get_cached_plan, plan_trip, serialize_plan
+from .services.routing import DistanceLimit
+
+DISTANCE_MESSAGE = "This trip exceeds the truck router’s distance limit and automatic stops could not connect it. Plan shorter legs using an intermediate city."
 
 
 @api_view(["GET"])
@@ -28,6 +31,8 @@ def plan_routes(request):
     args = serializer.validated_data
     try:
         plan = asyncio.run(plan_trip(**args, owner_id=request.user.pk))
+    except DistanceLimit:
+        return Response({"error": DISTANCE_MESSAGE}, status=422)
     except (httpx.HTTPError, ValueError, KeyError, IndexError):
         return Response(
             {
@@ -135,6 +140,8 @@ def reroute(request, plan_id):
                 timeout=26,
             )
         )
+    except DistanceLimit:
+        return Response({"error": DISTANCE_MESSAGE}, status=422)
     except (TimeoutError, httpx.HTTPError, ValueError, KeyError, IndexError):
         return Response(
             {"error": "Route service unavailable. Retrying shortly."}, status=503

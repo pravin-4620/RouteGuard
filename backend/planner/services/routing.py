@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 from dataclasses import dataclass
+from itertools import product
 
 import httpx
 import polyline
@@ -11,6 +12,11 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .checkpoints import Coordinate, haversine_distance
+from .geocoding import cities
+
+
+class DistanceLimit(ValueError):
+    """The truck provider cannot handle this distance in one request."""
 
 
 @dataclass
@@ -22,6 +28,7 @@ class Route:
     geometry: list
     segment_times: list
     directions: list
+    stops: tuple = ()
 
 
 @dataclass
@@ -67,6 +74,8 @@ async def valhalla(client, a, b, extra=None):
         headers={"X-Client-Id": "RouteGuard-local-assessment"},
     )
     if r.status_code == 400:
+        if r.json().get("error_code") == 154:
+            raise DistanceLimit()
         if r.json().get("error_code") in (170, 171, 442, 443):
             return []
         raise ValueError("Trip exceeds the routing service limits or is unsupported.")
@@ -225,10 +234,83 @@ def diversions(routes, a, b):
         )
 
 
-async def find_options(client, a, b, provider):
-    routes = distinct(
-        await (geoapify if provider == "geoapify" else valhalla)(client, a, b)
+def intermediate_stops(a, b):
+    # Target ~1,100 km legs, leaving room for snapping to nearby towns.
+    miles = haversine_distance(Coordinate(**a), Coordinate(**b))
+    count = max(2, math.ceil(miles / 685))
+    if count > 4:
+        raise DistanceLimit()
+    delta = (b["lon"] - a["lon"] + 180) % 360 - 180
+    for i in range(1, count):
+        target = Coordinate(
+            a["lat"] + (b["lat"] - a["lat"]) * i / count,
+            (a["lon"] + delta * i / count + 180) % 360 - 180,
+        )
+
+        def distance(city):
+            return haversine_distance(target, Coordinate(city["lat"], city["lon"]))
+
+        city = min((entry[2] for entry in cities()), key=distance)
+        if distance(city) > 100:
+            raise DistanceLimit()
+        yield city
+
+
+def join_legs(legs, stops):
+    points, times, directions = [], [], []
+    for i, leg in enumerate(legs):
+        if i and haversine_distance(points[-1], leg.geometry[0]) * 1609.344 > 5:
+            return None
+        offset = len(times)
+        points.extend(leg.geometry[1:] if i else leg.geometry)
+        times.extend(leg.segment_times)
+        for step in leg.directions:
+            if i < len(stops) and step["index"] == len(leg.geometry) - 1:
+                continue
+            directions.append(dict(step, index=offset + step["index"]))
+    return Route(
+        "",
+        "",
+        sum(r.distance_miles for r in legs),
+        sum(r.duration_seconds for r in legs),
+        points,
+        times,
+        directions,
+        tuple(city["label"] for city in stops),
     )
+
+
+async def long_trip(client, a, b):
+    stops = list(intermediate_stops(a, b))
+    sections = []
+    start = a
+    for end in [*stops, b]:
+        choices = await valhalla(client, start, dict(lat=end["lat"], lon=end["lon"]))
+        if not choices:
+            raise DistanceLimit()
+        sections.append(choices[:3])
+        start = vars(choices[0].geometry[-1])
+    options = []
+    for legs in sorted(
+        product(*sections), key=lambda group: sum(r.duration_seconds for r in group)
+    ):
+        route = join_legs(legs, stops)
+        if route:
+            options = distinct([*options, route])
+            if len(options) == 3:
+                break
+    if not options:
+        raise DistanceLimit()
+    return options
+
+
+async def find_options(client, a, b, provider):
+    try:
+        routes = distinct(
+            await (geoapify if provider == "geoapify" else valhalla)(client, a, b)
+        )
+    except DistanceLimit:
+        return await long_trip(client, a, b)
     if not routes or len(routes) == 3:
         return routes
     for extra in diversions(routes, a, b):
@@ -312,6 +394,9 @@ async def recovery_options(client, a, b, hazards):
     ]:
         try:
             choices = await valhalla(client, a, b, options)
+        except DistanceLimit:
+            choices = await long_trip(client, a, b)
+            return [r for r in choices if clears_hazards(r, hazards)]
         except ValueError:
             continue
         filtered.extend(r for r in choices if clears_hazards(r, hazards))
