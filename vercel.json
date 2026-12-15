@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --prefix frontend",
+  "buildCommand": "npm run build --prefix frontend",
+  "outputDirectory": "frontend/dist",
+  "regions": ["iad1"],
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "includeFiles": "backend/{config,planner}/**/*.py",
+      "excludeFiles": "{backend/planner/tests/**,**/geonamescache/data/cities{500,1000,5000}.json,**/pytest*/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/admin/(.*)", "destination": "/api/index" },
+    { "source": "/static/admin/(.*)", "destination": "/api/index" },
+    { "source": "/(login|signup|trips|save|settings)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {"source": "/assets/(.*)", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/api/(.*)", "headers": [{"key": "Cache-Control", "value": "private, no-store"}]}
+  ]
+}

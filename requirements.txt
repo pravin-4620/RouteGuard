@@ -1,0 +1,10 @@
+Django==5.2.20
+django-cors-headers==4.9.0
+djangorestframework==3.17.2
+geonamescache==3.0.2
+httpx==0.27.0
+polyline==2.0.5
+python-dotenv==1.0.1
+dj-database-url==3.1.2
+psycopg[binary]==3.3.10
+whitenoise==6.12.0

@@ -75,3 +75,13 @@ Run `venv/bin/python -m pytest` and `venv/bin/python manage.py check` in backend
 - Django shares short-lived forecast changes by approximate road area (0.1 degree cells) and trip time window. Recipient load is applied separately. This requires one shared backend. For multi-worker deployment replace the local memory cache with a shared cache. Alerts do not include another driver's identity. Saved trips that are not open do not monitor in the background.
 - The map uses [Sentinel-2 cloudless 2024 by EOX](https://maps.eox.at/) with modified Copernicus Sentinel data. This non-commercial demo layer is a historical mosaic. At street-level zoom it is enlarged beyond its native resolution. Check [EOX licensing](https://cloudless.eox.at/#license) before deployment.
 - When fewer than three routes are returned, the planner makes bounded supplemental truck requests using small road exclusions, different highway/toll preferences and through points. Routes with near-identical road footprints and outsized detours are filtered. No guarantee of three routes exists for every road network.
+
+## Hosted application
+
+[Open RouteGuard](https://routeguard-five.vercel.app). Create a separate account on the hosted site. Local SQLite users and trips stay on the development machine.
+
+Vercel serves the Vite build and routes API and admin requests to the Django WSGI entry point in `api/index.py`. The hosted settings use HTTPS cookies, WhiteNoise for admin assets and Neon PostgreSQL for users, sessions, saved trips and the plan cache. The hot weather cache and corridor event notifications are per function instance. Drivers connected to different instances may receive updates at different times.
+
+For a new deployment, link a Vercel project, connect a production PostgreSQL database as `DATABASE_URL`, and add a random production secret as `DJANGO_SECRET_KEY`. Set `DJANGO_ALLOWED_HOSTS` for any additional custom domains. Install the backend requirements locally. Use a trusted environment with those credentials and `DJANGO_SETTINGS_MODULE=config.hosted` to run `python backend/manage.py migrate --noinput` and `python backend/manage.py createcachetable` before serving traffic. Keep connection URLs, environment files and database dumps out of version control.
+
+Deploy the repository root with `vercel deploy --prod` from a clean checkout. Verify `/api/health/`, signup and login, saved trips, route comparison and the forecast slider. This is a manual deployment. Updates pushed to GitHub need a fresh deployment.

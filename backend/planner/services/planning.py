@@ -299,7 +299,7 @@ async def plan_trip(
 
     context = (plan, departure_utc, load_lb)
     cache.set(f"plan_{plan_id}", context, timeout=86400)
-    caches["plans"].set(f"plan_{plan_id}", context)
+    await caches["plans"].aset(f"plan_{plan_id}", context)
 
     return plan
 

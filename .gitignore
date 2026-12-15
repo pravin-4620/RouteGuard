@@ -54,3 +54,4 @@ backend/.routeguard-plans/
 
 # Retired demo screenshot kept locally
 /docs/screenshot.png
+.vercel
